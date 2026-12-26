@@ -8,7 +8,17 @@
     "backend:bundle": "bun scripts/bundle-backend.ts",
     "version:bump": "bun scripts/bump-version.ts",
     "ui:dev": "bun --cwd ui dev",
-    "ui:build": "bun --cwd ui build"
+    "ui:build": "bun --cwd ui build",
+    "test": "bun test ext-tests",
+    "py:lint": "uv run --directory src-py ruff check . && uv run --directory src-py ruff format --check .",
+    "py:types": "uv run --directory src-py ty check downloadanything",
+    "py:test": "uv run --directory src-py pytest -q",
+    "wire:gen": "uv run --directory src-py python -m downloadanything.tools.codegen",
+    "wire:check": "uv run --directory src-py python -m downloadanything.tools.codegen --check",
+    "js:check": "bun ui/node_modules/.bin/biome check .",
+    "js:fix": "bun ui/node_modules/.bin/biome check --write .",
+    "rs:check": "cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace",
+    "verify": "bun run py:lint && bun run py:types && bun run py:test && bun run wire:check && bun run js:check && bun --cwd ui run build && bun run test && bun run rs:check"
   },
   "dependencies": {}
 }

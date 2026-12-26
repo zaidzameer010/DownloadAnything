@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "DownloadAnything — media downloader",
-  "version": "0.8.1",
+  "version": "0.9.0",
   "description": "Capture web media and stream manifests, sending them directly to the DownloadAnything desktop downloader.",
   "icons": {
     "16": "icons/icon16.png",
@@ -33,16 +33,6 @@
     "page": "options.html",
     "open_in_tab": false
   },
-  "permissions": [
-    "storage",
-    "webRequest",
-    "contextMenus",
-    "activeTab",
-    "downloads"
-  ],
-  "host_permissions": [
-    "<all_urls>",
-    "http://127.0.0.1:*/",
-    "http://localhost:*/"
-  ]
+  "permissions": ["storage", "webRequest", "contextMenus", "downloads"],
+  "host_permissions": ["<all_urls>", "http://127.0.0.1:*/", "http://localhost:*/"]
 }

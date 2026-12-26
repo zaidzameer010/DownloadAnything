@@ -1,17 +1,19 @@
 [project]
 name = "downloadanything-py"
-version = "0.8.1"
-description = "DownloadAnything backend — Python port (yt-dlp + vendored Rust extractor)"
+version = "0.9.0"
+description = "DownloadAnything backend — Python port (yt-dlp + Python custom extractor)"
 requires-python = ">=3.14"
 dependencies = [
-    "yt-dlp[default,curl-cffi]>=2026.8.19",
-    "litestar>=2.13",
-    "msgspec>=0.18",
-    "uvicorn[standard]>=0.54.0",
+    "yt-dlp[curl-cffi,default]==2026.12.12",
+    "litestar>=2.25.0",
+    "msgspec>=0.23.0",
+    "uvicorn[standard]>=0.58.0",
     "structlog>=26.1.0",
+    "cachebox>=6.2.12",
+    "websockets>=17.4",
+    "defusedxml>=0.7.1",
+    "lxml>=6.2.1",
     "orjson>=3.13.0",
-    "cachebox>=6.2.8",
-    "websockets>=17.2",
 ]
 
 [tool.uv]
@@ -22,28 +24,64 @@ line-length = 100
 target-version = "py314"
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "UP", "B", "SIM", "ASYNC", "C4", "PIE", "RUF"]
+select = [
+    "E",
+    "F",
+    "I",
+    "UP",
+    "B",
+    "SIM",
+    "ASYNC",
+    "C4",
+    "PIE",
+    "RUF",
+    "S",
+    "T20",
+    "TRY",
+    "PERF",
+]
 ignore = [
     # En/em dashes and arrows are deliberate in comments and docstrings.
     "RUF001",
     "RUF002",
     "RUF003",
+    # Exceptions carry the user-facing message the UI shows verbatim; a class
+    # per message would only relocate the string. Revisited when the error
+    # hierarchy becomes structured codes (Phase 2).
+    "TRY003",
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = [
+    # pytest asserts are the test language.
+    "S101",
+    # Fake tokens, passwords and temp paths are fixtures, never secrets.
+    "S105",
+    "S106",
+    "S108",
+]
+"downloadanything/tools/*" = [
+    # Repo tooling prints its result; that is the output.
+    "T201",
 ]
 
 [tool.ruff.lint.isort]
 known-first-party = ["downloadanything"]
 
-[tool.ruff.lint.per-file-ignores]
-# The contract suite is a single long-lived script with deliberate local
-# imports and fixture lambdas; style is enforced on the package, not here.
-"test_contract.py" = [
-    "E401",
-    "E501",
-    "E741",
-    "E731",
-    "I001",
-    "RUF005",
-    "RUF012",
-    "SIM105",
-    "UP037",
+[tool.ty.environment]
+python-version = "3.14"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+pythonpath = ["."]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
+    "ruff>=0.17.8",
+    "ty>=1.5.0",
+    "types-lxml>=2026.2.16",
 ]

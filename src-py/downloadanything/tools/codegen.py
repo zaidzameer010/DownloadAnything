@@ -1,0 +1,252 @@
+"""Generate TypeScript wire contract and JS/TS taxonomy from Python schemas.
+
+python -m downloadanything.tools.codegen            # write all targets
+python -m downloadanything.tools.codegen --check    # verify zero drift
+"""
+
+from __future__ import annotations
+
+import sys
+import types
+import typing
+from enum import StrEnum
+from pathlib import Path
+from typing import Any
+
+import msgspec
+
+from ..schema import taxonomy, wire
+
+ROOT = Path(__file__).resolve().parents[3]
+WIRE_TS = ROOT / "ui" / "src" / "wire.ts"
+TAXONOMY_TS = ROOT / "ui" / "src" / "taxonomy.ts"
+TAXONOMY_JS = ROOT / "ext" / "taxonomy.js"
+
+ENUMS: tuple[type[StrEnum], ...] = (
+    wire.Status,
+    wire.Action,
+    wire.ErrorCode,
+    wire.EngineKind,
+    wire.FileAllocation,
+    wire.MinTlsVersion,
+    wire.BtEncryption,
+    wire.BtTransport,
+    wire.PlayerClient,
+    wire.MediaKind,
+    wire.StreamProtocol,
+    wire.TrackKind,
+    wire.Protection,
+    wire.Availability,
+    wire.StreamPhase,
+    wire.CodecPriority,
+    wire.RenditionPriority,
+)
+
+STRUCTS: tuple[type[msgspec.Struct], ...] = (
+    wire.ErrorBody,
+    wire.HeaderPair,
+    wire.RequestContext,
+    wire.SubtitleTrack,
+    wire.QualitySelection,
+    wire.StreamSelection,
+    wire.PlaylistItem,
+    wire.PlaylistRequest,
+    wire.Category,
+    wire.SiteRule,
+    wire.AppSettings,
+    wire.ExtractOptions,
+    wire.ProbeFilterOptions,
+    wire.Quality,
+    wire.LinkHeaders,
+    wire.MediaLink,
+    wire.StreamTrack,
+    wire.StreamInventory,
+    wire.MediaItem,
+    wire.PlaylistEntry,
+    wire.PlaylistInfo,
+    wire.PageResult,
+    wire.RequestBase,
+    wire.FileRequest,
+    wire.PageRequest,
+    wire.StreamRequest,
+    wire.TorrentRequest,
+    wire.PlaylistDownloadRequest,
+    wire.TorrentFileEntry,
+    wire.TorrentPreview,
+    wire.TorrentInfo,
+    wire.DownloadFile,
+    wire.Fragments,
+    wire.PlaylistItemState,
+    wire.PlaylistTaskState,
+    wire.StreamTrackProgress,
+    wire.StreamActionRequired,
+    wire.StreamTaskInfo,
+    wire.TaskMeta,
+    wire.DownloadInfo,
+    wire.GlobalStat,
+    wire.DownloadsSnapshot,
+    wire.NameCheck,
+    wire.EngineStatus,
+    wire.YtDlpInfo,
+    wire.ChromeDownloadMeta,
+    wire.PushPayload,
+)
+
+_PRIMITIVES = {str: "string", int: "number", float: "number", bool: "boolean", Any: "unknown"}
+
+
+def _ts_type(annotation: Any) -> str:
+    if annotation is Any or annotation is None:
+        return "unknown"
+    if annotation is types.NoneType:
+        return "null"
+    if annotation in _PRIMITIVES:
+        return _PRIMITIVES[annotation]
+    if isinstance(annotation, type) and issubclass(annotation, (StrEnum, msgspec.Struct)):
+        return annotation.__name__
+    origin = typing.get_origin(annotation)
+    args = typing.get_args(annotation)
+    if origin is typing.Union or origin is types.UnionType:
+        return " | ".join(_ts_type(arg) for arg in args)
+    if origin is list:
+        inner = _ts_type(args[0]) if args else "unknown"
+        return f"({inner})[]" if "|" in inner else f"{inner}[]"
+    if origin is dict:
+        key = _ts_type(args[0]) if args else "string"
+        value = _ts_type(args[1]) if len(args) > 1 else "unknown"
+        return f"Record<{key}, {value}>"
+    return "unknown"
+
+
+def _emit_enum(enum_cls: type[StrEnum]) -> str:
+    values = " | ".join(f"'{member.value}'" for member in enum_cls)
+    return f"export type {enum_cls.__name__} = {values}"
+
+
+def _emit_struct(struct: type[msgspec.Struct]) -> str:
+    hints = typing.get_type_hints(struct)
+    lines = [f"export interface {struct.__name__} {{"]
+    config = struct.__struct_config__
+    if config.tag_field and config.tag is not None:
+        lines.append(f"    {config.tag_field}: '{config.tag}'")
+    is_request = issubclass(struct, wire.RequestBase) or struct in {
+        wire.RequestContext,
+        wire.SubtitleTrack,
+        wire.ExtractOptions,
+        wire.ProbeFilterOptions,
+        wire.QualitySelection,
+        wire.StreamSelection,
+        wire.PlaylistItem,
+        wire.PlaylistRequest,
+    }
+    omit = bool(config.omit_defaults)
+    for item in msgspec.structs.fields(struct):
+        name = item.encode_name or item.name
+        has_default = (
+            item.default is not msgspec.NODEFAULT or item.default_factory is not msgspec.NODEFAULT
+        )
+        hint = hints[item.name]
+        # omit_defaults skips fields equal to None, so absent replaces null on the wire.
+        ts = _ts_type(hint)
+        if omit and item.default is None and ts.endswith(" | null"):
+            ts = ts[: -len(" | null")]
+        if not omit and is_request and item.default is None and ts.endswith(" | null"):
+            ts = ts[: -len(" | null")]
+        optional = "?" if has_default and (omit or is_request) else ""
+        lines.append(f"    {name}{optional}: {ts}")
+    lines.append("}")
+    return "\n".join(lines)
+
+
+def render_wire_ts() -> str:
+    parts = [
+        "// Generated by `bun run wire:gen` from src-py/downloadanything/schema — do not edit.",
+        *(_emit_enum(e) for e in ENUMS),
+        *(_emit_struct(s) for s in STRUCTS),
+        "export type DownloadRequest = (\n"
+        "    FileRequest | PageRequest | StreamRequest | TorrentRequest | PlaylistDownloadRequest\n"
+        ")",
+    ]
+    return "\n\n".join(parts) + "\n"
+
+
+def _js_array(items: tuple[str, ...]) -> str:
+    return "[" + ", ".join(f"'{item}'" for item in items) + "]"
+
+
+def render_taxonomy_ts() -> str:
+    ext_lines = [
+        f"export const {name}: ReadonlySet<string> = new Set({_js_array(vals)})"
+        for name, vals in (
+            ("VIDEO_EXTS", taxonomy.VIDEO_EXTS),
+            ("AUDIO_EXTS", taxonomy.AUDIO_EXTS),
+            ("HLS_EXTS", taxonomy.HLS_EXTS),
+            ("DASH_EXTS", taxonomy.DASH_EXTS),
+            ("RETIRED_EXTS", taxonomy.RETIRED_EXTS),
+            ("IMAGE_EXTS", taxonomy.IMAGE_EXTS),
+            ("SCRIPT_EXTS", taxonomy.SCRIPT_EXTS),
+        )
+    ]
+    return "\n".join(
+        [
+            "// Generated by `bun run wire:gen` from schema/taxonomy.py — do not edit.",
+            "",
+            *ext_lines,
+            "export const MANIFEST_EXTS: ReadonlySet<string> = new Set("
+            "[...HLS_EXTS, ...DASH_EXTS])",
+            "",
+        ]
+    )
+
+
+def render_taxonomy_js() -> str:
+    return "\n".join(
+        [
+            "// Generated by `bun run wire:gen` from schema/taxonomy.py — do not edit.",
+            "globalThis.DOWNLOADANYTHING_TAXONOMY = Object.freeze({",
+            f"    DEFAULT_API_PORT: {taxonomy.DEFAULT_API_PORT},",
+            f"    VIDEO_EXTS: {_js_array(taxonomy.VIDEO_EXTS)},",
+            f"    AUDIO_EXTS: {_js_array(taxonomy.AUDIO_EXTS)},",
+            f"    HLS_EXTS: {_js_array(taxonomy.HLS_EXTS)},",
+            f"    DASH_EXTS: {_js_array(taxonomy.DASH_EXTS)},",
+            f"    RETIRED_EXTS: {_js_array(taxonomy.RETIRED_EXTS)},",
+            f"    MASTER_STEMS: {_js_array(taxonomy.MASTER_STEMS)},",
+            f"    SEGMENT_STEMS_TRANSPORT: {_js_array(taxonomy.SEGMENT_STEMS_TRANSPORT)},",
+            f"    TRANSPORT_EXTS: {_js_array(taxonomy.TRANSPORT_EXTS)},",
+            "})",
+            "",
+        ]
+    )
+
+
+def targets() -> tuple[tuple[Path, str], ...]:
+    return (
+        (WIRE_TS, render_wire_ts()),
+        (TAXONOMY_TS, render_taxonomy_ts()),
+        (TAXONOMY_JS, render_taxonomy_js()),
+    )
+
+
+def main(argv: list[str]) -> int:
+    check = "--check" in argv
+    stale: list[Path] = []
+    for path, content in targets():
+        current = path.read_text() if path.is_file() else ""
+        if check:
+            if current != content:
+                stale.append(path)
+        else:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(content)
+            print(f"wrote {path}")
+    if check:
+        if stale:
+            for path in stale:
+                print(f"{path} is stale — run `bun run wire:gen`", file=sys.stderr)
+            return 1
+        print("generated contracts up to date")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))

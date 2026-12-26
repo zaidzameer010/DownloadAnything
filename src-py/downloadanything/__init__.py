@@ -1,4 +1,3 @@
-"""DownloadAnything backend.
+"""DownloadAnything Python backend."""
 
-Litestar WS-RPC app driving yt-dlp workers + the vendored Rust extractor (PyO3).
-"""
+__version__ = "0.8.1"
